@@ -117,7 +117,15 @@ async function boot() {
     renderFatal("系統元件載入失敗，請確認網路後重新整理頁面。");
     return;
   }
-  state.supabase = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
+  state.supabase = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY, {
+    auth: {
+      // 登入一次後在這台裝置保持登入，不用每次輸入帳號密碼。
+      // 只有主動登出、清除瀏覽器資料或使用無痕模式才需要重新登入。
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+    },
+  });
 
   const { data } = await state.supabase.auth.getSession();
   state.user = data?.session?.user || null;
@@ -240,7 +248,7 @@ function renderLogin(errorMessage = "") {
         </label>
         <button class="btn btn-primary btn-block" type="submit" id="login-btn">登入</button>
       </form>
-      <p class="small muted">帳號由管理者建立，沒有開放自行註冊。<br>忘記密碼請聯絡管理者到 Supabase 後台重設。</p>
+      <p class="small muted">登入後這台裝置會保持登入狀態，不用每次輸入帳號密碼。<br>帳號由管理者建立，沒有開放自行註冊。忘記密碼請聯絡管理者到 Supabase 後台重設。</p>
     </div></main>`;
 
   document.getElementById("login-form").addEventListener("submit", async (event) => {
