@@ -382,8 +382,8 @@ function viewDashboard() {
       <button class="btn btn-primary" data-action="new-pet">＋ 新增毛孩</button>
       <button class="btn" data-action="new-owner">＋ 新增飼主</button>
       <span class="spacer"></span>
-      <button class="btn btn-ghost" data-action="export-pets">匯出毛孩 CSV</button>
-      <button class="btn btn-ghost" data-action="export-owners">匯出飼主 CSV</button>
+      <button class="btn btn-ghost" data-action="export-backup">匯出備份 CSV</button>
+      <button class="btn btn-ghost" data-action="import-backup">還原備份 CSV</button>
     </div>
     <h3>最近更新的毛孩</h3>
     ${recent.length
@@ -391,7 +391,7 @@ function viewDashboard() {
       : `<div class="card empty"><div class="big">🐾</div>
            <p>還沒有毛孩資料。<br>先新增一位飼主，再新增他的毛孩吧！</p></div>`}
     <p class="small muted" style="margin-top:18px">
-      小提醒：建議每週用上方按鈕匯出 CSV 存到自己的電腦或雲端硬碟，照片也可以在毛孩頁面逐張下載備份。
+      小提醒：建議每週按「匯出備份 CSV」存一份到自己的電腦或雲端硬碟，一個檔案同時包含飼主和毛孩資料，之後按「還原備份 CSV」就能還原。照片不在 CSV 裡，請另外備份原檔。
     </p>`;
 }
 
@@ -743,8 +743,8 @@ function bindViewEvents() {
       const action = el.dataset.action;
       if (action === "new-pet") go({ name: "pet-form" });
       if (action === "new-owner") go({ name: "owner-form" });
-      if (action === "export-pets") exportPetsCsv();
-      if (action === "export-owners") exportOwnersCsv();
+      if (action === "export-backup") exportBackupCsv();
+      if (action === "import-backup") pickCsvFile(importBackupCsv);
     });
   });
 
@@ -965,12 +965,12 @@ async function deletePhoto(photoId) {
 
 /* ---------------- CSV 匯出（備份用） ---------------- */
 
-function downloadCsv(filename, headers, rows) {
+function downloadCsv(filename, rows) {
   const escapeCell = (value) => {
     const text = String(value ?? "");
     return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };
-  const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(escapeCell).join(",")).join("\r\n");
+  const csv = "\uFEFF" + rows.map((row) => row.map(escapeCell).join(",")).join("\r\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -986,27 +986,22 @@ function todayStamp() {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 }
 
-function exportOwnersCsv() {
-  if (!state.owners.length) { toast("還沒有飼主資料可以匯出。"); return; }
-  downloadCsv(
-    `pizza-owners-${todayStamp()}.csv`,
+function ownerCsvRows() {
+  return [
     ["飼主編號", "姓名", "電話", "LINE名稱", "地址", "緊急聯絡人", "備註", "建立時間", "最後更新", "最後更新者"],
-    state.owners.map((o) => [
+    ...state.owners.map((o) => [
       o.owner_code, o.name, o.phone, o.line_name, o.address, o.emergency_contact,
       o.notes, formatDateTime(o.created_at), formatDateTime(o.updated_at), memberName(o.updated_by),
-    ])
-  );
-  toast("飼主 CSV 已下載，請存到自己的電腦或雲端硬碟備份。");
+    ]),
+  ];
 }
 
-function exportPetsCsv() {
-  if (!state.pets.length) { toast("還沒有毛孩資料可以匯出。"); return; }
-  downloadCsv(
-    `pizza-pets-${todayStamp()}.csv`,
+function petCsvRows() {
+  return [
     ["毛孩編號", "名字", "類別", "品種", "性別", "生日", "體重公斤", "絕育",
      "飼主編號", "飼主姓名", "飼主電話", "重要注意事項", "個性", "飲食習慣",
      "健康注意事項", "生活習慣", "獸醫資訊", "其他備註", "照片數量", "建立時間", "最後更新", "最後更新者"],
-    state.pets.map((p) => {
+    ...state.pets.map((p) => {
       const owner = ownerById(p.owner_id);
       return [
         p.pet_code, p.name, SPECIES_LABEL[p.species] || p.species, p.breed,
@@ -1017,9 +1012,175 @@ function exportPetsCsv() {
         p.vet_info, p.notes, photosOfPet(p.id).length,
         formatDateTime(p.created_at), formatDateTime(p.updated_at), memberName(p.updated_by),
       ];
-    })
-  );
-  toast("毛孩 CSV 已下載，請存到自己的電腦或雲端硬碟備份。");
+    }),
+  ];
+}
+
+// 一個備份檔案同時包含飼主和毛孩兩段資料，Excel 可以直接打開看，
+// 「還原備份 CSV」會自動先還原飼主、再還原毛孩。
+function exportBackupCsv() {
+  if (!state.owners.length && !state.pets.length) { toast("還沒有資料可以匯出。"); return; }
+  downloadCsv(`pizza-backup-${todayStamp()}.csv`, [
+    ["【飼主資料】"],
+    ...ownerCsvRows(),
+    [],
+    ["【毛孩資料】"],
+    ...petCsvRows(),
+  ]);
+  toast("備份 CSV 已下載，一個檔案包含飼主和毛孩資料，請存到自己的電腦或雲端硬碟。");
+}
+
+/* ---------------- CSV 匯入（還原備份） ----------------
+   一個備份檔案含飼主、毛孩兩段，還原時自動先飼主後毛孩。
+   編號會保留原來的（OWN-/DOG-/CAT-/PET-），已存在的編號會跳過不重複匯入。
+   照片不在 CSV 裡，還原後需要重新上傳。 */
+
+function pickCsvFile(handler) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".csv,text/csv";
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await handler(text);
+    } catch (error) {
+      toast(friendlyError(error, "匯入失敗，請確認 CSV 檔案是否正確。"));
+    }
+  });
+  input.click();
+}
+
+function parseCsvRows(text) {
+  const src = String(text || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [], cell = "", inQuotes = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { cell += '"'; i++; }
+        else inQuotes = false;
+      } else cell += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((c) => c.trim() !== "")) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+function recordsFromRows(rows) {
+  if (!rows.length) return [];
+  const headers = rows[0].map((h) => h.trim());
+  return rows.slice(1)
+    .filter((r) => r.some((c) => c.trim() !== ""))
+    .map((r) => {
+      const obj = {};
+      headers.forEach((h, idx) => { obj[h] = (r[idx] ?? "").trim(); });
+      return obj;
+    });
+}
+
+function parseCsv(text) {
+  return recordsFromRows(parseCsvRows(text));
+}
+
+async function syncCodeSequences() {
+  // 匯入保留舊編號後，把流水號推到最大編號之後，避免之後新增撞號。
+  const { error } = await state.supabase.rpc("sync_code_sequences");
+  return !error;
+}
+
+async function importOwnersCsv(records) {
+  const existing = new Set(state.owners.map((o) => o.owner_code));
+  let added = 0, skipped = 0;
+  for (const r of records) {
+    if (!r["姓名"] || !r["電話"]) { skipped++; continue; }
+    if (r["飼主編號"] && existing.has(r["飼主編號"])) { skipped++; continue; }
+    const { error } = await state.supabase.from("owners").insert({
+      owner_code: r["飼主編號"] || null,
+      name: r["姓名"], phone: r["電話"],
+      line_name: r["LINE名稱"] || "", address: r["地址"] || "",
+      emergency_contact: r["緊急聯絡人"] || "", notes: r["備註"] || "",
+      created_by: state.user.id, updated_by: state.user.id,
+    });
+    if (error) { skipped++; continue; }
+    added++;
+    if (r["飼主編號"]) existing.add(r["飼主編號"]);
+  }
+  return { added, skipped };
+}
+
+async function importPetsCsv(records) {
+  const speciesOf = { "狗狗": "dog", "貓咪": "cat", "其他": "other", dog: "dog", cat: "cat", other: "other" };
+  const sexOf = { "公": "male", "母": "female", "未知": "unknown", male: "male", female: "female", unknown: "unknown" };
+  const neuteredOf = { "已絕育": "yes", "未絕育": "no", "未知": "unknown", yes: "yes", no: "no", unknown: "unknown" };
+  const ownerByCode = new Map(state.owners.map((o) => [o.owner_code, o]));
+  const existing = new Set(state.pets.map((p) => p.pet_code));
+  let added = 0, skipped = 0, noOwner = 0;
+  for (const r of records) {
+    if (!r["名字"]) { skipped++; continue; }
+    if (r["毛孩編號"] && existing.has(r["毛孩編號"])) { skipped++; continue; }
+    const owner = ownerByCode.get(r["飼主編號"]);
+    if (!owner) { noOwner++; continue; }
+    const weight = r["體重公斤"] ? Number(r["體重公斤"]) : null;
+    const { error } = await state.supabase.from("pets").insert({
+      pet_code: r["毛孩編號"] || null,
+      owner_id: owner.id,
+      name: r["名字"],
+      species: speciesOf[r["類別"]] || "other",
+      breed: r["品種"] || "",
+      sex: sexOf[r["性別"]] || "unknown",
+      birthday: r["生日"] || null,
+      weight_kg: Number.isFinite(weight) && weight > 0 ? weight : null,
+      neutered: neuteredOf[r["絕育"]] || "unknown",
+      important_notes: r["重要注意事項"] || "",
+      personality: r["個性"] || "", diet: r["飲食習慣"] || "",
+      health_notes: r["健康注意事項"] || "", habits: r["生活習慣"] || "",
+      vet_info: r["獸醫資訊"] || "", notes: r["其他備註"] || "",
+      created_by: state.user.id, updated_by: state.user.id,
+    });
+    if (error) { skipped++; continue; }
+    added++;
+    if (r["毛孩編號"]) existing.add(r["毛孩編號"]);
+  }
+  return { added, skipped, noOwner };
+}
+
+async function importBackupCsv(text) {
+  const rows = parseCsvRows(text);
+  const ownerMarker = rows.findIndex((r) => (r[0] || "").trim() === "【飼主資料】");
+  const petMarker = rows.findIndex((r) => (r[0] || "").trim() === "【毛孩資料】");
+  let ownerRecords = [], petRecords = [];
+  if (ownerMarker >= 0 || petMarker >= 0) {
+    if (ownerMarker >= 0) {
+      const end = petMarker > ownerMarker ? petMarker : rows.length;
+      ownerRecords = recordsFromRows(rows.slice(ownerMarker + 1, end));
+    }
+    if (petMarker >= 0) petRecords = recordsFromRows(rows.slice(petMarker + 1));
+  } else {
+    // 相容舊版分開匯出的檔案
+    const records = recordsFromRows(rows);
+    if (records.length && "名字" in records[0]) petRecords = records;
+    else if (records.length && "姓名" in records[0]) ownerRecords = records;
+    else { toast("這個檔案看起來不是備份 CSV，請選 pizza-backup 開頭的檔案。"); return; }
+  }
+  const ownerResult = ownerRecords.length ? await importOwnersCsv(ownerRecords) : { added: 0, skipped: 0 };
+  if (ownerResult.added) await loadAll();
+  const petResult = petRecords.length ? await importPetsCsv(petRecords) : { added: 0, skipped: 0, noOwner: 0 };
+  await syncCodeSequences();
+  const ownerNote = petResult.noOwner ? `，${petResult.noOwner} 隻找不到飼主` : "";
+  await reloadAndRender(
+    `還原完成：飼主新增 ${ownerResult.added} 位（跳過 ${ownerResult.skipped} 位），` +
+    `毛孩新增 ${petResult.added} 隻（跳過 ${petResult.skipped} 隻${ownerNote}）。照片需重新上傳。`);
 }
 
 /* ---------------- 開始 ---------------- */
