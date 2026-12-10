@@ -13,6 +13,6 @@
 // ============================================================
 
 window.PIZZA_PET_CONFIG = {
-  SUPABASE_URL: "https://YOUR-PROJECT-REF.supabase.co",
-  SUPABASE_ANON_KEY: "YOUR-ANON-OR-PUBLISHABLE-KEY",
+  SUPABASE_URL: "https://grgtbssanjddlnviltmh.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_V1gIZ3ykFMEFcuiN3OLd2g_GRjWFf9_",
 };
