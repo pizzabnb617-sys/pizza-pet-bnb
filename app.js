@@ -46,7 +46,7 @@ function toast(message) {
   toastEl.textContent = message;
   toastEl.hidden = false;
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+  toast._timer = setTimeout(() => { toastEl.hidden = true; }, message.length > 40 ? 9000 : 3200);
 }
 
 function friendlyError(error, fallback = "發生錯誤，請稍後再試一次。") {
@@ -60,7 +60,8 @@ function friendlyError(error, fallback = "發生錯誤，請稍後再試一次�
     return "你的帳號還沒有被加入家人名單，或沒有這個操作權限。";
   }
   if (/Failed to fetch|NetworkError/i.test(msg)) return "網路連線有問題，請確認網路後再試一次。";
-  return fallback;
+  // 未預期的錯誤把原始訊息一起顯示，方便截圖回報排查。
+  return msg ? `${fallback}（${msg}）` : fallback;
 }
 
 function formatDateTime(iso) {
