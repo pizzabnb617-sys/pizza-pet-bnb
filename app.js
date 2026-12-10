@@ -748,26 +748,28 @@ function bindViewEvents() {
     });
   });
 
-  const petSearch = document.getElementById("pet-search");
-  if (petSearch) {
-    petSearch.addEventListener("input", () => {
-      state.petSearch = petSearch.value;
-      const pos = petSearch.selectionStart;
+  // 注音／拼音等輸入法組字中不能重畫畫面，否則組字會被打斷、
+  // 注音符號會直接留在搜尋框裡。等選字完成（compositionend）才更新列表。
+  const bindSearch = (id, key) => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    let composing = false;
+    const apply = () => {
+      state[key] = input.value;
+      const pos = input.selectionStart;
       render();
-      const again = document.getElementById("pet-search");
+      const again = document.getElementById(id);
       if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+    };
+    input.addEventListener("compositionstart", () => { composing = true; });
+    input.addEventListener("compositionend", () => { composing = false; apply(); });
+    input.addEventListener("input", (event) => {
+      if (composing || event.isComposing) return;
+      apply();
     });
-  }
-  const ownerSearch = document.getElementById("owner-search");
-  if (ownerSearch) {
-    ownerSearch.addEventListener("input", () => {
-      state.ownerSearch = ownerSearch.value;
-      const pos = ownerSearch.selectionStart;
-      render();
-      const again = document.getElementById("owner-search");
-      if (again) { again.focus(); again.setSelectionRange(pos, pos); }
-    });
-  }
+  };
+  bindSearch("pet-search", "petSearch");
+  bindSearch("owner-search", "ownerSearch");
 
   const ownerForm = document.getElementById("owner-form");
   if (ownerForm) ownerForm.addEventListener("submit", saveOwner);
